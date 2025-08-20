@@ -1,0 +1,179 @@
+<script src="https://unpkg.com/vtk.js"></script>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Medical 3D Volume Imaging Tool</title>
+</head>
+<body>
+    <div class="app">
+        <header class="header">
+            <h1>Medical 3D Volume Imaging Tool</h1>
+            <p>Advanced crosshair viewing with multi-planar reconstruction - Upload multiple DICOM files for crosshair analysis</p>
+        </header>
+        
+        <main class="main">
+            <div class="controls">
+                <div class="file-upload">
+                    <label for="dicom-file" class="upload-btn">
+                        Upload DICOM Files (Multiple)
+                        <input type="file" id="dicom-file" accept=".dcm,.dicom" multiple style="display: none;">
+                    </label>
+                    <span class="upload-hint">Select multiple DICOM files from the same series for crosshair viewing</span>
+                </div>
+                
+                <div class="crosshair-controls">
+                    <h4>Crosshair Position</h4>
+                    <div id="crosshair-position" class="crosshair-position">0, 0, 0</div>
+                    
+                    <div class="sync-controls">
+                        <label>
+                            <input type="checkbox" id="sync-crosshairs" checked> 
+                            Sync Crosshairs
+                        </label>
+                        <label>
+                            <input type="checkbox" id="sync-zoom" checked> 
+                            Sync Zoom
+                        </label>
+                    </div>
+                </div>
+                
+                <div class="tools-3d">
+                    <div class="tool-group">
+                        <label>Interaction Tools:</label>
+                        <button id="crosshair-mode-btn" class="tool-btn active">Crosshair</button>
+                        <button id="scroll-mode-btn" class="tool-btn">Scroll</button>
+                        <button id="zoom-tool" class="tool-btn">Zoom</button>
+                        <button id="window-tool" class="tool-btn">Window/Level</button>
+                    </div>
+                </div>
+
+                <div class="control-section">
+                    <h3>Window Level</h3>
+                    
+                    <div class="control-group">
+                        <label for="window-center">
+                            Window Center: <span id="window-center-value">50</span>
+                        </label>
+                        <input type="range" id="window-center" 
+                               min="-2000" max="2000" value="50" step="1" 
+                               class="control-slider">
+                    </div>
+                    
+                    <div class="control-group">
+                        <label for="window-width">
+                            Window Width: <span id="window-width-value">400</span>
+                        </label>
+                        <input type="range" id="window-width" 
+                               min="1" max="4000" value="400" step="1" 
+                               class="control-slider">
+                    </div>
+                    
+                    <div class="control-group">
+                        <label>Window Presets:</label>
+                        <div class="preset-buttons">
+                            <button id="window-bone" class="preset-btn">Bone</button>
+                            <button id="window-soft-tissue" class="preset-btn">Soft Tissue</button>
+                            <button id="window-lung" class="preset-btn">Lung</button>
+                            <button id="window-brain" class="preset-btn">Brain</button>
+                            <button id="window-liver" class="preset-btn">Liver</button>
+                            <button id="window-mediastinum" class="preset-btn">Mediastinum</button>
+                        </div>
+                        <button id="reset-window-level" class="control-btn reset-btn">Reset</button>
+                    </div>
+                </div>
+
+                <div class="control-section">
+                    <h3>View Controls</h3>
+                    <div class="control-row">
+                        <button id="reset-camera" class="btn btn-secondary">Reset View</button>
+                        <button id="fit-to-window" class="btn btn-secondary">Fit to Window</button>
+                    </div>
+                    
+                    <div class="control-group">
+                        <label for="zoom-level">
+                            Zoom: <span id="zoom-level-value">100%</span>
+                        </label>
+                        <input type="range" id="zoom-level" 
+                               min="10" max="1000" value="100" step="10" 
+                               class="control-slider">
+                    </div>
+                </div>
+            </div>
+            
+            <div class="viewer-container">
+                <div class="viewport-grid">
+                    <div id="axial-viewport" class="viewport">
+                        <div class="loading-message">
+                            Upload DICOM files to begin crosshair viewing
+                        </div>
+                    </div>
+                    <div id="sagittal-viewport" class="viewport">
+                        <div class="loading-message">
+                            Upload DICOM files to begin crosshair viewing
+                        </div>
+                    </div>
+                    <div id="coronal-viewport" class="viewport">
+                        <div class="loading-message">
+                            Upload DICOM files to begin crosshair viewing
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="info-panel">
+                <div id="volume-info" class="volume-info">
+                    <h3>Volume Information</h3>
+                    <div class="info-item">
+                        <span class="label">Patient:</span>
+                        <span id="patient-name" class="value">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Study Date:</span>
+                        <span id="study-date" class="value">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Modality:</span>
+                        <span id="modality" class="value">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Dimensions:</span>
+                        <span id="dimensions" class="value">-</span>
+                    </div>
+                    <div class="info-item">
+                        <span class="label">Current Slice:</span>
+                        <span id="current-slice" class="value">-</span>
+                    </div>
+                </div>
+                
+                <div class="shortcuts-info">
+                    <h4>Keyboard Shortcuts</h4>
+                    <div class="shortcut-item">
+                        <span class="key">C</span> - Crosshair tool
+                    </div>
+                    <div class="shortcut-item">
+                        <span class="key">P</span> - Pan tool
+                    </div>
+                    <div class="shortcut-item">
+                        <span class="key">Z</span> - Zoom tool
+                    </div>
+                    <div class="shortcut-item">
+                        <span class="key">W</span> - Window/Level tool
+                    </div>
+                    <div class="shortcut-item">
+                        <span class="key">R</span> - Reset view
+                    </div>
+                    <div class="shortcut-item">
+                        <span class="key">F</span> - Fit to window
+                    </div>
+                    <div class="shortcut-item">
+                        <span class="key">Wheel</span> - Scroll slices/Zoom
+                    </div>
+                </div>
+            </div>
+        </main>
+        <script src="https://unpkg.com/vtk.js"></script>
+    </div> <script type="module" src="./index.js"></script>
+</body>
+</html>
