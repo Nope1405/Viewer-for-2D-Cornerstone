@@ -44,45 +44,10 @@
                         <label>Interaction Tools:</label>
                         <button id="crosshair-mode-btn" class="tool-btn active">Crosshair</button>
                         <button id="scroll-mode-btn" class="tool-btn">Scroll</button>
-                        <button id="zoom-tool" class="tool-btn">Zoom</button>
-                        <button id="window-tool" class="tool-btn">Window/Level</button>
                     </div>
                 </div>
 
-                <div class="control-section">
-                    <h3>Window Level</h3>
-                    
-                    <div class="control-group">
-                        <label for="window-center">
-                            Window Center: <span id="window-center-value">50</span>
-                        </label>
-                        <input type="range" id="window-center" 
-                               min="-2000" max="2000" value="50" step="1" 
-                               class="control-slider">
-                    </div>
-                    
-                    <div class="control-group">
-                        <label for="window-width">
-                            Window Width: <span id="window-width-value">400</span>
-                        </label>
-                        <input type="range" id="window-width" 
-                               min="1" max="4000" value="400" step="1" 
-                               class="control-slider">
-                    </div>
-                    
-                    <div class="control-group">
-                        <label>Window Presets:</label>
-                        <div class="preset-buttons">
-                            <button id="window-bone" class="preset-btn">Bone</button>
-                            <button id="window-soft-tissue" class="preset-btn">Soft Tissue</button>
-                            <button id="window-lung" class="preset-btn">Lung</button>
-                            <button id="window-brain" class="preset-btn">Brain</button>
-                            <button id="window-liver" class="preset-btn">Liver</button>
-                            <button id="window-mediastinum" class="preset-btn">Mediastinum</button>
-                        </div>
-                        <button id="reset-window-level" class="control-btn reset-btn">Reset</button>
-                    </div>
-                </div>
+
 
                 <div class="control-section">
                     <h3>View Controls</h3>
@@ -102,21 +67,22 @@
                 </div>
             </div>
             
-            <div class="viewer-container">
-                <div class="viewport-grid">
-                    <div id="axial-viewport" class="viewport">
-                        <div class="loading-message">
-                            Upload DICOM files to begin crosshair viewing
+            <div class="viewer-container" id="viewer-container">
+                <div class="crosshair-layout">
+                    <div class="viewport-row">
+                        <div class="viewport-wrapper">
+                            <div class="viewport-label">Axial</div>
+                            <div id="axial-viewport" class="viewport"></div>
+                        </div>
+                        <div class="viewport-wrapper">
+                            <div class="viewport-label">Sagittal</div>
+                            <div id="sagittal-viewport" class="viewport"></div>
                         </div>
                     </div>
-                    <div id="sagittal-viewport" class="viewport">
-                        <div class="loading-message">
-                            Upload DICOM files to begin crosshair viewing
-                        </div>
-                    </div>
-                    <div id="coronal-viewport" class="viewport">
-                        <div class="loading-message">
-                            Upload DICOM files to begin crosshair viewing
+                    <div class="viewport-row">
+                        <div class="viewport-wrapper">
+                            <div class="viewport-label">Coronal</div>
+                            <div id="coronal-viewport" class="viewport"></div>
                         </div>
                     </div>
                 </div>

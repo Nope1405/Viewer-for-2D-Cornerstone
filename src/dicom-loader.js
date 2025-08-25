@@ -89,6 +89,8 @@ class DicomLoader {
             results.forEach((result, index) => {
                 if (result.status === 'fulfilled') {
                     successful.push(result.value);
+                } else {
+                    console.warn(`Failed to load file ${files[index].name}:`, result.reason);
                 }
             });
             
@@ -96,24 +98,15 @@ class DicomLoader {
                 throw new Error('No valid DICOM slices loaded');
             }
             
-            // Sắp xếp theo instanceNumber
-            successful.sort((a, b) => a.metadata.instanceNumber - b.metadata.instanceNumber);
-            
-            // Lấy thông tin từ lát cắt đầu tiên
-            const firstImage = successful[0].image;
-            const { width, height } = firstImage;
-            const numSlices = successful.length;
-            const TypedArray = firstImage.getPixelData().constructor;
-            const pixelData = new TypedArray(width * height * numSlices);
-            successful.forEach((slice, i) => {
-                pixelData.set(slice.image.getPixelData(), i * width * height);
+            // Sort by instance number if available
+            successful.sort((a, b) => {
+                const aInstance = a.metadata.instanceNumber || 0;
+                const bInstance = b.metadata.instanceNumber || 0;
+                return aInstance - bInstance;
             });
             
-            return {
-                pixelData,
-                dimensions: { width, height, depth: numSlices },
-                metadata: successful[0].metadata
-            };
+            console.log(`Successfully loaded ${successful.length} DICOM slices`);
+            return successful;
         } catch (error) {
             throw new Error(`Failed to load DICOM files: ${error.message}`);
         }

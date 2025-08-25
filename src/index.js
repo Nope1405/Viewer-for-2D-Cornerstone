@@ -1,5 +1,5 @@
 import './styles.css';
-import CrosshairController from './volume-viewer-3d.js';
+import VolumeViewer from './volume-viewer-3d.js';
 import DicomLoader from './dicom-loader.js';
 
 class MedicalImagingApp {
@@ -13,7 +13,7 @@ class MedicalImagingApp {
         try {
             this.showAppLoading();
 
-            this.viewer = new CrosshairController();
+            this.viewer = new VolumeViewer();
             this.dicomLoader = new DicomLoader();
 
             this.setupEventListeners();
@@ -49,7 +49,7 @@ class MedicalImagingApp {
 
         // Reset crosshair
         document.getElementById('reset-crosshair')?.addEventListener('click', () => {
-            this.viewer?.resetCrosshair();
+            this.viewer?.resetView();
             this.showSuccessMessage('Crosshair reset to center');
         });
 
@@ -70,15 +70,20 @@ class MedicalImagingApp {
 
         try {
             this.showLoadingMessage('Processing DICOM files...');
-            const volume = await this.dicomLoader.loadMultipleDicomFiles(files);
+            
+            // Load DICOM files as image stack
+            const imageStack = await this.dicomLoader.loadMultipleDicomFiles(files);
 
-            if (!volume || !volume.pixelData || !volume.dimensions || volume.dimensions.depth < 1) {
+            if (!imageStack || imageStack.length === 0) {
                 throw new Error('No valid DICOM slices loaded.');
             }
 
-            this.viewer.loadVolume(volume);
-            this.showSuccessMessage(`Loaded ${volume.dimensions.depth} slices`);
+            // Load volume into the crosshair viewer
+            await this.viewer.loadVolume(imageStack);
+
+            this.showSuccessMessage(`Loaded ${imageStack.length} slices for crosshair viewing`);
         } catch (error) {
+            console.error('File upload error:', error);
             this.showErrorMessage(`Failed to load DICOM files: ${error.message}`);
         }
     }
