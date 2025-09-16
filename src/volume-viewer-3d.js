@@ -1,6 +1,8 @@
 /**
  * 3D Volume Viewer with Crosshair functionality
  * Implements multi-planar reconstruction (MPR) for DICOM stack visualization
+ * 
+ * TRỌNG TÂM: Xử lý orientation (oriented/chỉnh nghiêng) để các lát cắt Axial, Sagittal, Coronal hiển thị đúng hướng thực tế.
  */
 
 
@@ -10,32 +12,9 @@ import * as cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader'
 import dicomParser from 'dicom-parser';
 
 class VolumeViewer {
-    setActiveTool(toolName) {
-        const group = cornerstoneTools.ToolGroupManager.getToolGroup('crosshairGroup');
-        if (!group) return;
-        // Deactivate both tools first
-        group.setToolPassive(cornerstoneTools.CrosshairsTool.toolName);
-        group.setToolPassive(cornerstoneTools.StackScrollTool.toolName);
-        // Activate the selected tool
-        if (toolName === 'crosshair') {
-            group.setToolActive(cornerstoneTools.CrosshairsTool.toolName, {
-                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
-            });
-        } else if (toolName === 'scroll') {
-            group.setToolActive(cornerstoneTools.StackScrollTool.toolName, {
-                    bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
-            });
-        }
-        this.updateToolButtons(toolName);
-    }
-
-    updateToolButtons(activeTool) {
-        // Update UI button states for .tool-btn
-        const crosshairBtn = document.getElementById('crosshair-mode-btn');
-        const scrollBtn = document.getElementById('scroll-mode-btn');
-        if (crosshairBtn) crosshairBtn.classList.toggle('active', activeTool === 'crosshair');
-        if (scrollBtn) scrollBtn.classList.toggle('active', activeTool === 'scroll');
-    }
+    /**
+     * Khởi tạo các biến và gọi init()
+     */
     constructor() {
         this.renderingEngine = null;
         this.volume = null;
@@ -50,21 +29,23 @@ class VolumeViewer {
         this.init();
     }
 
+    /**
+     * Khởi tạo Cornerstone core, tools, rendering engine, viewport, tool group, event listeners
+     */
     async init() {
         try {
-            // Initialize Cornerstone core and tools
             await cornerstone.init();
             await cornerstoneTools.init();
 
-            // Add tools (không add PanTool, không add WindowLevelTool)
+            // Thêm các tool cần thiết cho MPR
             cornerstoneTools.addTool(cornerstoneTools.CrosshairsTool);
             cornerstoneTools.addTool(cornerstoneTools.StackScrollTool);
             cornerstoneTools.addTool(cornerstoneTools.ZoomTool);
 
-            // Create rendering engine
+            // Tạo rendering engine
             this.renderingEngine = new cornerstone.RenderingEngine('mprRenderingEngine');
             this.createViewportElements();
-            this.setupViewports();
+            this.setupViewports(); // Khởi tạo viewport mặc định (orientation sẽ được cập nhật khi loadVolume)
             this.setupTools();
             this.setupEventListeners();
             this.isInitialized = true;
@@ -73,30 +54,62 @@ class VolumeViewer {
         }
     }
 
+    /**
+     * Lấy các phần tử viewport đã có sẵn trong DOM
+     */
     createViewportElements() {
         // Không tạo động nữa, chỉ lấy các phần tử đã có sẵn trong index.html
-        // (axial-viewport, sagittal-viewport, coronal-viewport, crosshair-coords, pixel-value, slice-info)
     }
 
-    setupViewports() {
+    /**
+     * Khởi tạo các viewport MPR (axial, sagittal, coronal)
+     * Nếu truyền orientationFromDicom (mảng 6 số), sẽ dùng để định hướng lại các viewport.
+     * 
+     * TRỌNG TÂM: Xử lý orientation DICOM cho các viewport.
+     * Đặc biệt: ĐẢO DẤU colCosines cho Axial để tránh bị ngược chiều khi di chuyển crosshair.
+     */
+    setupViewports(orientationFromDicom = null) {
+        let axialOrient = cornerstone.Enums.OrientationAxis.AXIAL;
+        let sagittalOrient = cornerstone.Enums.OrientationAxis.SAGITTAL;
+        let coronalOrient = cornerstone.Enums.OrientationAxis.CORONAL;
+
+        if (orientationFromDicom && orientationFromDicom.length === 6) {
+            const rowCosines = [orientationFromDicom[0], orientationFromDicom[1], orientationFromDicom[2]];
+            const colCosines = [orientationFromDicom[3], orientationFromDicom[4], orientationFromDicom[5]];
+            // Normal vector = cross(row, col)
+            const normal = [
+                rowCosines[1]*colCosines[2] - rowCosines[2]*colCosines[1],
+                rowCosines[2]*colCosines[0] - rowCosines[0]*colCosines[2],
+                rowCosines[0]*colCosines[1] - rowCosines[1]*colCosines[0]
+            ];
+
+            // ĐẢO DẤU colCosines cho Axial để fix ngược chiều khi kéo crosshair ngang
+            const flippedColCosines = colCosines.map(v => -v);
+
+            axialOrient = { viewUp: flippedColCosines, viewPlaneNormal: normal };
+            sagittalOrient = { viewUp: normal, viewPlaneNormal: rowCosines };
+            coronalOrient = { viewUp: normal, viewPlaneNormal: colCosines };
+        }
+
+        // Khởi tạo các viewport với orientation đã tính toán
         const specs = [
             {
                 viewportId: this.viewportIds.axial,
                 type: cornerstone.Enums.ViewportType.ORTHOGRAPHIC,
                 element: document.getElementById('axial-viewport'),
-                defaultOptions: { orientation: cornerstone.Enums.OrientationAxis.AXIAL }
+                defaultOptions: { orientation: axialOrient }
             },
             {
                 viewportId: this.viewportIds.sagittal,
                 type: cornerstone.Enums.ViewportType.ORTHOGRAPHIC,
                 element: document.getElementById('sagittal-viewport'),
-                defaultOptions: { orientation: cornerstone.Enums.OrientationAxis.SAGITTAL }
+                defaultOptions: { orientation: sagittalOrient }
             },
             {
                 viewportId: this.viewportIds.coronal,
                 type: cornerstone.Enums.ViewportType.ORTHOGRAPHIC,
                 element: document.getElementById('coronal-viewport'),
-                defaultOptions: { orientation: cornerstone.Enums.OrientationAxis.CORONAL }
+                defaultOptions: { orientation: coronalOrient }
             }
         ];
         this.renderingEngine.setViewports(specs);
@@ -107,24 +120,34 @@ class VolumeViewer {
         ];
     }
 
+    /**
+     * Khởi tạo tool group và gán tool cho các viewport
+     * Đảm bảo không tạo lại group nếu đã tồn tại, chỉ add lại viewport vào group
+     */
     setupTools() {
-        const group = cornerstoneTools.ToolGroupManager.createToolGroup('crosshairGroup');
-        if (!group) return;
-        group.addTool(cornerstoneTools.CrosshairsTool.toolName);
-        group.addTool(cornerstoneTools.StackScrollTool.toolName);
-        group.addTool(cornerstoneTools.ZoomTool.toolName);
-        group.setToolActive(cornerstoneTools.CrosshairsTool.toolName, {
-            bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
-        });
-        group.setToolPassive(cornerstoneTools.StackScrollTool.toolName);
-        group.setToolPassive(cornerstoneTools.ZoomTool.toolName, {
-            bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Secondary }]
-        });
+        let group = cornerstoneTools.ToolGroupManager.getToolGroup('crosshairGroup');
+        if (!group) {
+            group = cornerstoneTools.ToolGroupManager.createToolGroup('crosshairGroup');
+            group.addTool(cornerstoneTools.CrosshairsTool.toolName);
+            group.addTool(cornerstoneTools.StackScrollTool.toolName);
+            group.addTool(cornerstoneTools.ZoomTool.toolName);
+            group.setToolActive(cornerstoneTools.CrosshairsTool.toolName, {
+                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
+            });
+            group.setToolPassive(cornerstoneTools.StackScrollTool.toolName);
+            group.setToolPassive(cornerstoneTools.ZoomTool.toolName, {
+                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Secondary }]
+            });
+        }
+        // Luôn add lại viewport vào group (sau khi setupViewports)
         Object.values(this.viewportIds).forEach(id => {
             group.addViewport(id, 'mprRenderingEngine');
         });
     }
 
+    /**
+     * Gắn event listener cho crosshair và các nút UI
+     */
     setupEventListeners() {
         cornerstone.eventTarget.addEventListener(
             cornerstoneTools.Enums.Events.CROSSHAIRS_MOVED,
@@ -156,25 +179,82 @@ class VolumeViewer {
         }
     }
 
+    /**
+     * Load volume từ imageStack (mảng các DICOM slice đã load)
+     * Đây là nơi lấy orientation từ DICOM và truyền vào setupViewports để hiển thị đúng hướng
+     */
     async loadVolume(imageStack) {
         if (!imageStack || imageStack.length === 0) throw new Error('No DICOM slices');
         const imageIds = imageStack.map(item => item.imageId);
         const volumeId = 'mprVolume';
+
+        // Lấy orientation từ slice đầu tiên (nếu có)
+        const iop = imageStack[0]?.metadata?.imageOrientationPatient;
+        // Log để debug orientation
+        console.log('imageOrientationPatient:', iop);
+
+        // Sử dụng createAndCacheVolume để Cornerstone3D tự load pixel từ imageIds
         const volume = await cornerstone.volumeLoader.createAndCacheVolume(volumeId, { imageIds });
         this.volume = volume;
         await volume.load();
+
+        // Truyền orientation vào setupViewports để viewport hiển thị đúng hướng
+        this.setupViewports(iop);
+
+        // Gắn lại tool group và event listener cho các viewport mới
+        this.setupTools();
+        this.setupEventListeners();
+
         await this.setVolumeOnViewports(volumeId);
         this.setCrosshairToCenter();
         this.renderViewports();
         return true;
     }
 
+    /**
+     * Đặt tool đang active (crosshair hoặc scroll)
+     */
+    setActiveTool(toolName) {
+        const group = cornerstoneTools.ToolGroupManager.getToolGroup('crosshairGroup');
+        if (!group) return;
+        // Deactivate both tools first
+        group.setToolPassive(cornerstoneTools.CrosshairsTool.toolName);
+        group.setToolPassive(cornerstoneTools.StackScrollTool.toolName);
+        // Activate the selected tool
+        if (toolName === 'crosshair') {
+            group.setToolActive(cornerstoneTools.CrosshairsTool.toolName, {
+                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
+            });
+        } else if (toolName === 'scroll') {
+            group.setToolActive(cornerstoneTools.StackScrollTool.toolName, {
+                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
+            });
+        }
+        this.updateToolButtons(toolName);
+    }
+
+    /**
+     * Cập nhật trạng thái nút UI cho tool
+     */
+    updateToolButtons(activeTool) {
+        const crosshairBtn = document.getElementById('crosshair-mode-btn');
+        const scrollBtn = document.getElementById('scroll-mode-btn');
+        if (crosshairBtn) crosshairBtn.classList.toggle('active', activeTool === 'crosshair');
+        if (scrollBtn) scrollBtn.classList.toggle('active', activeTool === 'scroll');
+    }
+
+    /**
+     * Gán volume cho các viewport
+     */
     async setVolumeOnViewports(volumeId) {
         await Promise.all(this.viewports.map(async (vp) => {
             await vp.setVolumes([{ volumeId }]);
         }));
     }
 
+    /**
+     * Đặt crosshair về giữa volume
+     */
     setCrosshairToCenter() {
         if (!this.volume) return;
         const { dimensions } = this.volume;
@@ -187,18 +267,24 @@ class VolumeViewer {
         this.updateCrosshairPosition(center);
     }
 
+    /**
+     * Cập nhật vị trí crosshair trên UI
+     */
     updateCrosshairPosition(position) {
         this.crosshairPosition = position;
         const coordsElement = document.getElementById('crosshair-coords');
         if (coordsElement) {
             coordsElement.textContent = `Position: (${position[0]}, ${position[1]}, ${position[2]})`;
         }
-            const crosshairPosElement = document.getElementById('crosshair-position');
-            if (crosshairPosElement) {
-                crosshairPosElement.textContent = `${position[0]}, ${position[1]}, ${position[2]}`;
-            }
+        const crosshairPosElement = document.getElementById('crosshair-position');
+        if (crosshairPosElement) {
+            crosshairPosElement.textContent = `${position[0]}, ${position[1]}, ${position[2]}`;
+        }
     }
 
+    /**
+     * Hiển thị giá trị pixel tại vị trí crosshair
+     */
     updatePixelValue(position) {
         if (!this.volume) return;
         try {
@@ -210,11 +296,17 @@ class VolumeViewer {
         }
     }
 
+    /**
+     * Xử lý sự kiện khi crosshair di chuyển
+     */
     handleCrosshairMoved(event) {
         const { position } = event.detail;
         this.updateCrosshairPosition(position);
     }
 
+    /**
+     * Hiển thị thông tin slice hiện tại trên UI
+     */
     updateSliceInfo(position) {
         if (!this.volume) return;
         const { dimensions } = this.volume;
@@ -231,16 +323,19 @@ class VolumeViewer {
         }
     }
 
+    /**
+     * Render lại tất cả viewport
+     */
     renderViewports() {
         this.renderingEngine.renderViewports(Object.values(this.viewportIds));
     }
 
+    /**
+     * Reset lại view về mặc định (crosshair, zoom, window/level, slice)
+     */
     resetView() {
-        // 1. Reset crosshair về giữa
         this.setCrosshairToCenter();
-        // 2. Reset zoom về 1 cho tất cả viewport
         this.setZoom(1);
-        // 3. Reset window/level về mặc định (ví dụ: center=50, width=400)
         if (this.viewports && this.viewports.length) {
             this.viewports.forEach(vp => {
                 if (vp.setProperties) {
@@ -248,7 +343,6 @@ class VolumeViewer {
                 }
             });
         }
-        // 4. Reset slice của cả 3 viewport về slice đầu tiên (slice 0)
         if (this.viewports && this.viewports.length) {
             this.viewports.forEach(vp => {
                 if (vp.setSlice) {
@@ -256,7 +350,6 @@ class VolumeViewer {
                 }
             });
         }
-        // 5. Cập nhật lại slider và text UI
         const zoomSlider = document.getElementById('zoom-level');
         const zoomValue = document.getElementById('zoom-level-value');
         if (zoomSlider) zoomSlider.value = 100;
@@ -269,24 +362,24 @@ class VolumeViewer {
         if (windowWidthSlider) windowWidthSlider.value = 400;
         if (windowCenterValue) windowCenterValue.textContent = 50;
         if (windowWidthValue) windowWidthValue.textContent = 400;
-        // 6. Render lại viewports
         this.renderViewports();
     }
 
+    /**
+     * Đặt zoom cho tất cả viewport và cập nhật UI
+     */
     setZoom(zoomValue) {
-        // Đặt zoom cho tất cả viewport
         this.viewports.forEach(vp => {
             if (vp.setZoom) vp.setZoom(zoomValue);
         });
-        // Cập nhật UI
         const zoomValueSpan = document.getElementById('zoom-level-value');
         if (zoomValueSpan) zoomValueSpan.textContent = Math.round(zoomValue * 100) + '%';
-        // Render lại viewports để cập nhật theo tỉ lệ zoom mới
         this.renderViewports();
     }
 
-
-
+    /**
+     * Hủy rendering engine và event listener khi không dùng nữa
+     */
     destroy() {
         if (this.renderingEngine) {
             this.renderingEngine.destroy();

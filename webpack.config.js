@@ -11,7 +11,7 @@ module.exports = {
     static: './',
     hot: false,
     liveReload: false,
-    port: 3000,
+    port: 4000,
     open: true,
     historyApiFallback: true,
     client: false,

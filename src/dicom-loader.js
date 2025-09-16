@@ -1,6 +1,7 @@
 /**
  * DICOM Loader Module
  * Handles DICOM file loading and parsing for the medical imaging tool
+ * TRỌNG TÂM: Lấy orientation (imageOrientationPatient) phục vụ dựng hình đúng hướng.
  */
 
 import * as cornerstone from '@cornerstonejs/core';
@@ -8,8 +9,10 @@ import * as cornerstoneDICOMImageLoader from '@cornerstonejs/dicom-image-loader'
 import * as dicomParser from 'dicom-parser';
 
 class DicomLoader {
+    /**
+     * Khởi tạo loader, đảm bảo cornerstone đã sẵn sàng
+     */
     constructor() {
-        // Kiểm tra cornerstone đã được khởi tạo
         if (!cornerstone.imageLoader) {
             throw new Error('Cornerstone not properly initialized');
         }
@@ -17,16 +20,14 @@ class DicomLoader {
     }
 
     /**
-     * Initialize DICOM image loader with Cornerstone
+     * Khởi tạo DICOM image loader với các external dependency
      */
     initializeDicomLoader() {
         try {
-            // Initialize the DICOM image loader
             cornerstoneDICOMImageLoader.init({
                 cornerstone,
                 dicomParser
             });
-            
             console.log('DICOM loader initialized successfully');
         } catch (error) {
             console.error('Error initializing DICOM loader:', error);
@@ -34,108 +35,66 @@ class DicomLoader {
     }
 
     /**
-     * Load DICOM file from File object
-     * @param {File} file - DICOM file from file input
-     * @returns {Promise<Object>} Promise resolving to image data and metadata
+     * Load một file DICOM, trả về object gồm image, imageId, metadata
      */
     async loadDicomFile(file) {
-        // Thêm logging để debug
-        console.log('Starting to load file:', file);
-    
-        try {
-            // Kiểm tra file
-            if (!file || !this.isDicomFile(file)) {
-                throw new Error('Invalid DICOM file');
-            }
-
-            const arrayBuffer = await file.arrayBuffer();
-            const byteArray = new Uint8Array(arrayBuffer);
-            
-            // Log kích thước file
-            console.log('File size:', byteArray.length, 'bytes');
-            
-            // Tạo blob URL
-            const blob = new Blob([byteArray], { type: 'application/dicom' });
-            const imageId = cornerstoneDICOMImageLoader.wadouri.fileManager.add(blob);
-            
-            // Load ảnh
-            const image = await cornerstone.imageLoader.loadImage(imageId);
-            const metadata = this.extractMetadata(image);
-            
-            return {
-                image,
-                imageId,
-                metadata,
-                fileName: file.name
-            };
-        } catch (error) {
-            console.error('Error in loadDicomFile:', error);
-            throw error;
+        if (!file || !this.isDicomFile(file)) {
+            throw new Error('Invalid DICOM file');
         }
+        const arrayBuffer = await file.arrayBuffer();
+        const byteArray = new Uint8Array(arrayBuffer);
+        const blob = new Blob([byteArray], { type: 'application/dicom' });
+        const imageId = cornerstoneDICOMImageLoader.wadouri.fileManager.add(blob);
+        const image = await cornerstone.imageLoader.loadImage(imageId);
+        const metadata = this.extractMetadata(image);
+        return { image, imageId, metadata, fileName: file.name };
     }
 
     /**
-     * Load multiple DICOM files
-     * @param {FileList} files - Multiple DICOM files
-     * @returns {Promise<Array>} Promise resolving to array of loaded images
+     * Load nhiều file DICOM, trả về mảng các object đã load thành công
+     * Sắp xếp theo instanceNumber nếu có, nếu không thì theo tọa độ Z (ImagePositionPatient[2])
      */
     async loadMultipleDicomFiles(files) {
         const loadPromises = Array.from(files).map(file => this.loadDicomFile(file));
-        
-        try {
-            const results = await Promise.allSettled(loadPromises);
-            const successful = [];
-            
-            results.forEach((result, index) => {
-                if (result.status === 'fulfilled') {
-                    successful.push(result.value);
-                } else {
-                    console.warn(`Failed to load file ${files[index].name}:`, result.reason);
-                }
-            });
-            
-            if (successful.length < 1) {
-                throw new Error('No valid DICOM slices loaded');
+        const results = await Promise.allSettled(loadPromises);
+        const successful = [];
+        results.forEach((result, index) => {
+            if (result.status === 'fulfilled') {
+                successful.push(result.value);
             }
-            
-            // Sort by instance number if available
-            successful.sort((a, b) => {
-                const aInstance = a.metadata.instanceNumber || 0;
-                const bInstance = b.metadata.instanceNumber || 0;
-                return aInstance - bInstance;
-            });
-            
-            console.log(`Successfully loaded ${successful.length} DICOM slices`);
-            return successful;
-        } catch (error) {
-            throw new Error(`Failed to load DICOM files: ${error.message}`);
+        });
+        if (successful.length < 1) {
+            throw new Error('No valid DICOM slices loaded');
         }
+        // Sắp xếp lát cắt theo instanceNumber hoặc theo tọa độ Z nếu không có instanceNumber
+        successful.sort((a, b) => {
+            if (a.metadata.instanceNumber && b.metadata.instanceNumber) {
+                return a.metadata.instanceNumber - b.metadata.instanceNumber;
+            }
+            const aZ = a.metadata.imagePositionPatient ? a.metadata.imagePositionPatient[2] : 0;
+            const bZ = b.metadata.imagePositionPatient ? b.metadata.imagePositionPatient[2] : 0;
+            return aZ - bZ;
+        });
+        return successful;
     }
 
     /**
-     * Check if file is a valid DICOM file
-     * @param {File} file - File to check
-     * @returns {boolean} True if file appears to be DICOM
+     * Kiểm tra file có phải là DICOM không (dựa vào extension và mime type)
      */
     isDicomFile(file) {
-        // Check file extension
         const validExtensions = ['.dcm', '.dicom', '.DCM', '.DICOM'];
         const hasValidExtension = validExtensions.some(ext => 
             file.name.toLowerCase().endsWith(ext.toLowerCase())
         );
-        
-        // Check MIME type (some browsers set this)
         const hasValidMimeType = file.type === 'application/dicom' || 
                                 file.type === 'application/octet-stream' ||
                                 file.type === '';
-        
         return hasValidExtension && hasValidMimeType;
     }
 
     /**
-     * Extract metadata from loaded DICOM image
-     * @param {Object} image - Cornerstone image object
-     * @returns {Object} Extracted metadata
+     * Trích xuất metadata từ image cornerstone
+     * PHẦN QUAN TRỌNG: Lấy orientation (imageOrientationPatient) để phục vụ dựng hình đúng hướng
      */
     extractMetadata(image) {
         const metadata = {
@@ -148,81 +107,57 @@ class DicomLoader {
             windowWidth: image.windowWidth || 'Unknown',
             intercept: image.intercept || 0,
             slope: image.slope || 1,
-            instanceNumber: 0 
+            instanceNumber: 0,
+            imageOrientationPatient: null,
+            imagePositionPatient: null // Thêm để sort theo tọa độ Z nếu cần
         };
 
         try {
-            // Try to get metadata from the image data using cornerstone metadata providers
             const imageId = image.imageId;
-            
+            // Lấy metadata cơ bản từ cornerstone metaData provider
             if (imageId) {
-                // Use Cornerstone's metadata providers to get DICOM data
                 const generalImageModule = cornerstone.metaData.get('generalImageModule', imageId);
                 const patientModule = cornerstone.metaData.get('patientModule', imageId);
                 const generalStudyModule = cornerstone.metaData.get('generalStudyModule', imageId);
                 const imagePixelModule = cornerstone.metaData.get('imagePixelModule', imageId);
-                
-                // Extract patient name
-                if (patientModule && patientModule.patientName) {
-                    metadata.patientName = patientModule.patientName;
-                }
-                
-                // Extract study date
-                if (generalStudyModule && generalStudyModule.studyDate) {
-                    metadata.studyDate = generalStudyModule.studyDate;
-                }
-                
-                // Extract modality
-                if (generalImageModule && generalImageModule.modality) {
-                    metadata.modality = generalImageModule.modality;
-                }
-                if (generalImageModule && generalImageModule.instanceNumber) {
-                metadata.instanceNumber = parseInt(generalImageModule.instanceNumber, 10);
-            }
-                // Extract pixel spacing
-                if (imagePixelModule && imagePixelModule.pixelSpacing) {
+                const imagePlaneModule = cornerstone.metaData.get('imagePlaneModule', imageId);
+
+                if (patientModule?.patientName) metadata.patientName = patientModule.patientName;
+                if (generalStudyModule?.studyDate) metadata.studyDate = generalStudyModule.studyDate;
+                if (generalImageModule?.modality) metadata.modality = generalImageModule.modality;
+                if (generalImageModule?.instanceNumber) metadata.instanceNumber = parseInt(generalImageModule.instanceNumber, 10);
+                if (imagePixelModule?.pixelSpacing) {
                     const spacing = imagePixelModule.pixelSpacing;
-                    if (Array.isArray(spacing)) {
-                        metadata.pixelSpacing = `${spacing[0]} x ${spacing[1]}`;
-                    } else {
-                        metadata.pixelSpacing = spacing.toString();
-                    }
+                    metadata.pixelSpacing = Array.isArray(spacing) ? `${spacing[0]} x ${spacing[1]}` : spacing.toString();
+                }
+                // Lấy orientation và position từ imagePlaneModule
+                if (imagePlaneModule?.imageOrientationPatient) {
+                    metadata.imageOrientationPatient = imagePlaneModule.imageOrientationPatient;
+                }
+                if (imagePlaneModule?.imagePositionPatient) {
+                    metadata.imagePositionPatient = imagePlaneModule.imagePositionPatient;
                 }
             }
-            
-            // Fallback: try to access data directly from image object
-            if (image.data && typeof image.data === 'object') {
-                // Check if we have direct access to DICOM elements
-                if (image.data.elements) {
-                    const elements = image.data.elements;
-                    
-                    // Patient name (0010,0010)
-                    if (elements.x00100010 && elements.x00100010.vr === 'PN') {
-                        metadata.patientName = elements.x00100010.value || 'Unknown';
-                    }
-                    
-                    // Study date (0008,0020)
-                    if (elements.x00080020 && elements.x00080020.vr === 'DA') {
-                        metadata.studyDate = elements.x00080020.value || 'Unknown';
-                    }
-                    
-                    // Modality (0008,0060)
-                    if (elements.x00080060 && elements.x00080060.vr === 'CS') {
-                        metadata.modality = elements.x00080060.value || 'Unknown';
-                    }
-                    
-                    // Pixel spacing (0028,0030)
-                    if (elements.x00280030 && elements.x00280030.vr === 'DS') {
-                        metadata.pixelSpacing = elements.x00280030.value || 'Unknown';
-                    }
+
+            // Nếu chưa có orientation, thử lấy trực tiếp từ DICOM tag (raw)
+            if (!metadata.imageOrientationPatient && image.data && typeof image.data.string === 'function') {
+                const orientationStr = image.data.string('x00200037');
+                if (orientationStr) {
+                    const arr = orientationStr.split('\\').map(Number);
+                    if (arr.length === 6) metadata.imageOrientationPatient = arr;
+                }
+            }
+            // Nếu chưa có position, thử lấy trực tiếp từ DICOM tag (raw)
+            if (!metadata.imagePositionPatient && image.data && typeof image.data.string === 'function') {
+                const posStr = image.data.string('x00200032');
+                if (posStr) {
+                    const arr = posStr.split('\\').map(Number);
+                    if (arr.length === 3) metadata.imagePositionPatient = arr;
                 }
             }
         } catch (error) {
+            // Nếu không lấy được metadata cũng không throw, chỉ log
             console.warn('Could not extract all metadata:', error);
-            console.warn('Available image properties:', Object.keys(image));
-            if (image.data) {
-                console.warn('Available data properties:', Object.keys(image.data));
-            }
         }
 
         return metadata;
