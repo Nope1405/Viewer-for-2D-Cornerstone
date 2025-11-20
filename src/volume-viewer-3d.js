@@ -41,6 +41,7 @@ class VolumeViewer {
             cornerstoneTools.addTool(cornerstoneTools.CrosshairsTool);
             cornerstoneTools.addTool(cornerstoneTools.StackScrollTool);
             cornerstoneTools.addTool(cornerstoneTools.ZoomTool);
+            cornerstoneTools.addTool(cornerstoneTools.PanTool); // Thêm PanTool
 
             // Tạo rendering engine
             this.renderingEngine = new cornerstone.RenderingEngine('mprRenderingEngine');
@@ -131,13 +132,14 @@ class VolumeViewer {
             group.addTool(cornerstoneTools.CrosshairsTool.toolName);
             group.addTool(cornerstoneTools.StackScrollTool.toolName);
             group.addTool(cornerstoneTools.ZoomTool.toolName);
+            group.addTool(cornerstoneTools.PanTool.toolName); // Thêm PanTool
+            
             group.setToolActive(cornerstoneTools.CrosshairsTool.toolName, {
                 bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
             });
             group.setToolPassive(cornerstoneTools.StackScrollTool.toolName);
-            group.setToolPassive(cornerstoneTools.ZoomTool.toolName, {
-                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Secondary }]
-            });
+            group.setToolPassive(cornerstoneTools.ZoomTool.toolName);
+            group.setToolPassive(cornerstoneTools.PanTool.toolName); // Set PanTool passive
         }
         // Luôn add lại viewport vào group (sau khi setupViewports)
         Object.values(this.viewportIds).forEach(id => {
@@ -157,6 +159,8 @@ class VolumeViewer {
         // Tool mode buttons
         const crosshairBtn = document.getElementById('crosshair-mode-btn');
         const scrollBtn = document.getElementById('scroll-mode-btn');
+        const zoomBtn = document.getElementById('zoom-mode-btn'); // Thêm
+        const panBtn = document.getElementById('pan-mode-btn'); // Thêm
         const zoomSlider = document.getElementById('zoom-level');
         const resetViewBtn = document.getElementById('reset-camera');
 
@@ -165,6 +169,12 @@ class VolumeViewer {
         }
         if (scrollBtn) {
             scrollBtn.addEventListener('click', () => this.setActiveTool('scroll'));
+        }
+        if (zoomBtn) { // Thêm
+            zoomBtn.addEventListener('click', () => this.setActiveTool('zoom'));
+        }
+        if (panBtn) { // Thêm
+            panBtn.addEventListener('click', () => this.setActiveTool('pan'));
         }
         // Zoom slider
         if (zoomSlider) {
@@ -217,9 +227,13 @@ class VolumeViewer {
     setActiveTool(toolName) {
         const group = cornerstoneTools.ToolGroupManager.getToolGroup('crosshairGroup');
         if (!group) return;
-        // Deactivate both tools first
+        
+        // Deactivate all tools first
         group.setToolPassive(cornerstoneTools.CrosshairsTool.toolName);
         group.setToolPassive(cornerstoneTools.StackScrollTool.toolName);
+        group.setToolPassive(cornerstoneTools.ZoomTool.toolName); // Thêm
+        group.setToolPassive(cornerstoneTools.PanTool.toolName); // Thêm
+        
         // Activate the selected tool
         if (toolName === 'crosshair') {
             group.setToolActive(cornerstoneTools.CrosshairsTool.toolName, {
@@ -227,6 +241,14 @@ class VolumeViewer {
             });
         } else if (toolName === 'scroll') {
             group.setToolActive(cornerstoneTools.StackScrollTool.toolName, {
+                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
+            });
+        } else if (toolName === 'zoom') { // Thêm
+            group.setToolActive(cornerstoneTools.ZoomTool.toolName, {
+                bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
+            });
+        } else if (toolName === 'pan') { // Thêm
+            group.setToolActive(cornerstoneTools.PanTool.toolName, {
                 bindings: [{ mouseButton: cornerstoneTools.Enums.MouseBindings.Primary }]
             });
         }
@@ -239,8 +261,13 @@ class VolumeViewer {
     updateToolButtons(activeTool) {
         const crosshairBtn = document.getElementById('crosshair-mode-btn');
         const scrollBtn = document.getElementById('scroll-mode-btn');
+        const zoomBtn = document.getElementById('zoom-mode-btn'); // Thêm
+        const panBtn = document.getElementById('pan-mode-btn'); // Thêm
+        
         if (crosshairBtn) crosshairBtn.classList.toggle('active', activeTool === 'crosshair');
         if (scrollBtn) scrollBtn.classList.toggle('active', activeTool === 'scroll');
+        if (zoomBtn) zoomBtn.classList.toggle('active', activeTool === 'zoom'); // Thêm
+        if (panBtn) panBtn.classList.toggle('active', activeTool === 'pan'); // Thêm
     }
 
     /**
